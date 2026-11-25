@@ -5,6 +5,7 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
+import { installDesktopEditContextMenu } from "./contextMenuFallback";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
@@ -15,6 +16,8 @@ import { startSurfaceGrainTiles } from "./surfaceGrainTile";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
+const stopEditContextMenu = installDesktopEditContextMenu();
+import.meta.hot?.dispose(stopEditContextMenu);
 
 const router = startAppServices();
 startSurfaceGrainTiles();

@@ -4,6 +4,7 @@ import type {
   ContextMenuSource,
   LocalApi,
 } from "@t3tools/contracts";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { msg } from "gt-react";
 
 import { isWebUrl } from "./browser/webUrl";
@@ -14,6 +15,11 @@ import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientP
 import { m } from "./i18n/messages";
 
 let cachedApi: LocalApi | undefined;
+
+/** Only macOS menus feel native; elsewhere the desktop app draws its own, like the web build. */
+function usesNativeContextMenus(): boolean {
+  return window.desktopBridge !== undefined && isMacPlatform(navigator.platform);
+}
 
 export function createLocalApi(): LocalApi {
   return {
@@ -55,9 +61,9 @@ export function createLocalApi(): LocalApi {
         position?: { x: number; y: number },
         source?: ContextMenuSource,
       ): Promise<T | null> => {
-        if (window.desktopBridge) {
+        if (usesNativeContextMenus()) {
           const resolvedItems = await enrichContextMenuItemsWithNativeIcons(items);
-          return window.desktopBridge.showContextMenu(
+          return window.desktopBridge!.showContextMenu(
             resolvedItems,
             position,
             source,
@@ -67,7 +73,7 @@ export function createLocalApi(): LocalApi {
       },
       // Unlike native menus, the DOM fallback needs dismissal when underlying state disappears.
       close: async () => {
-        if (!window.desktopBridge) {
+        if (!usesNativeContextMenus()) {
           dismissContextMenu();
         }
       },
