@@ -3,6 +3,7 @@ import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { RegistryContext } from "@effect/atom-react";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -33,7 +34,7 @@ import {
   type ReactElement,
 } from "react";
 import * as DateTime from "effect/DateTime";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
@@ -78,7 +79,41 @@ import { collectComposerContextReferences } from "@t3tools/shared/composerContex
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
   data: null as unknown,
+  titles: null as Atom.Atom<AsyncResult.AsyncResult<Record<ThreadId, string>, never>> | null,
+  titleEnvironments: [] as EnvironmentId[],
 }));
+vi.mock(import("~/state/orchestration"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    orchestrationEnvironment: {
+      ...actual.orchestrationEnvironment,
+      threadTitles: (target) => {
+        if (environmentQuery.titles === null)
+          return actual.orchestrationEnvironment.threadTitles(target);
+        environmentQuery.titleEnvironments.push(target.environmentId);
+        return environmentQuery.titles;
+      },
+    },
+  };
+});
+vi.mock(import("~/state/presentation"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const paired = Atom.make({ connection: { phase: "connected" } });
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationAtom: ((environmentId) =>
+        String(environmentId) === "paired-machine"
+          ? paired
+          : actual.environmentPresentations.presentationAtom(
+              environmentId,
+            )) as typeof actual.environmentPresentations.presentationAtom,
+    },
+  };
+});
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
@@ -337,6 +372,129 @@ it("guards timeline approval shortcuts, arrow-cycles actions, and keeps disabled
 });
 
 describe("MessagesTimeline work rows", () => {
+  it.each([
+    { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
+    {
+      targetEnvironment: "linked-machine",
+      href: `/linked/${ENVIRONMENT_ID}/linked-machine/older-thread`,
+      refresh: false,
+    },
+    {
+      targetEnvironment: "paired-machine",
+      href: "/paired-machine/older-thread",
+      refresh: true,
+    },
+  ])(
+    "links a thread read using its recorded title and environment",
+    async ({ targetEnvironment, href, refresh }) => {
+      setup();
+      const titles = Atom.make<AsyncResult.AsyncResult<Record<ThreadId, string>, never>>(
+        AsyncResult.initial(),
+      );
+      const registry = AtomRegistry.make();
+      using _registry = { [Symbol.dispose]: () => registry.dispose() };
+      environmentQuery.titles = titles;
+      environmentQuery.titleEnvironments = [];
+      onTestFinished(() => {
+        environmentQuery.titles = null;
+      });
+      const projectedItem = v2Item("dynamic_tool", {
+        runId: null,
+        toolName: "mcp__t3-code__t3_thread_read",
+        input: { threadId: "older-thread" },
+        output: {
+          thread: {
+            threadId: "older-thread",
+            title: "Recorded title",
+            link: `[Recorded title](t3-thread://v2/${targetEnvironment}/older-thread)`,
+          },
+        },
+        outputOmitted: true,
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+      const entries = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [projectedItem],
+        optimisticMessages: [],
+      });
+      const props = baseProps();
+      await using screen = await renderElement(
+        <RegistryContext value={registry}>
+          <MessagesTimeline {...props} timelineEntries={entries} />
+        </RegistryContext>,
+      );
+      await expect
+        .element(screen.getByRole("link", { name: "Recorded title" }))
+        .toHaveAttribute("href", href);
+      if (refresh) {
+        expect(new Set(environmentQuery.titleEnvironments)).toEqual(new Set([targetEnvironment]));
+        await act(() =>
+          registry.set(
+            titles,
+            AsyncResult.success({ [ThreadId.make("older-thread")]: "Current title" }),
+          ),
+        );
+        await expect
+          .element(screen.getByRole("link", { name: "Current title" }))
+          .toHaveAttribute("href", href);
+      } else {
+        expect(environmentQuery.titleEnvironments).toEqual([]);
+      }
+    },
+  );
+
+  it.each([{}, { detail: "printf …", detailTruncated: true }])(
+    "opens a background command notice and shows the recovered command (%j)",
+    async (wireDetail) => {
+      const prefix = `printf '${"x".repeat(71)}`;
+      const summary = `Command "${prefix}…" finished`;
+      const command = `${prefix} done'`;
+      const notice = v2Item("notification", {
+        source: { kind: "command" },
+        summary,
+        outcome: "completed",
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        ...wireDetail,
+      });
+      const item = (notice as { item: object }).item;
+      setup();
+      environmentQuery.error = null;
+      environmentQuery.data = { item: { ...item, detail: command } };
+      await using screen = await renderTimeline([
+        work("command-notice", {
+          tone: "info",
+          itemType: "notification",
+          label: summary,
+          projectedItem: notice,
+          structuredPayload: item,
+        }),
+      ]);
+      await click(screen.button(summary));
+      expect(screen.text()).toContain(command);
+    },
+  );
+
+  it.each([11, 20])("only scrolls groups well above the height cap (%i tools)", async (count) => {
+    await using screen = await renderTimeline(
+      Array.from({ length: count }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    const group = screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")!;
+    const shouldScroll = count === 20;
+    await vi.waitFor(() => {
+      expect(group.scrollHeight).toBeGreaterThanOrEqual(count * 24);
+      expect(group.scrollHeight > group.clientHeight).toBe(shouldScroll);
+    });
+  });
+
   it("does not rerender settled resource rows when the active answer streams", async () => {
     const runId = RunId.make("streaming-run");
     const resource: Entry = {
@@ -2061,8 +2219,8 @@ describe("MessagesTimeline messages", () => {
     expect((globalThis as { __t3Xss?: number }).__t3Xss).toBeUndefined();
   });
 
-  const revealModes = ["inline", "at-end", "delayed", "grouped-delayed", "grouped-end"];
-  it.each(revealModes)("reveals %s output", async (mode) => {
+  const disclosureModes = ["inline", "at-end", "delayed", "grouped-delayed", "grouped-end"];
+  it.each(disclosureModes)("keeps the scroll position when toggling %s output", async (mode) => {
     const inline = mode === "inline" || mode === "at-end";
     setup();
     environmentQuery.data =
@@ -2087,13 +2245,13 @@ describe("MessagesTimeline messages", () => {
       detail: () => Atom.make(AsyncResult.initial()),
       commandOutput: () => Atom.make(AsyncResult.initial()),
     };
-    let outerGrowth = false;
     let routeThreadKey = props.routeThreadKey;
     const timeline = () => (
       <MessagesTimeline
         {...props}
         routeThreadKey={routeThreadKey}
-        liveFollowEnabled={false}
+        liveFollowEnabled={mode === "at-end"}
+        isWorking={mode === "at-end"}
         {...(inline
           ? {}
           : {
@@ -2150,9 +2308,6 @@ describe("MessagesTimeline messages", () => {
             : mode === "at-end"
               ? [message("Done.", { role: "assistant" }, "final-message")]
               : tallEntries.slice(6)),
-          ...(outerGrowth
-            ? [message("Later output\n\n".repeat(20), { role: "assistant" }, "outer-growth")]
-            : []),
         ]}
       />
     );
@@ -2222,9 +2377,7 @@ describe("MessagesTimeline messages", () => {
       await act(() => {
         void props.listRef.current!.scrollToEnd({ animated: false });
       });
-      await vi.waitFor(() =>
-        expect(resolveTimelineIsAtEnd(props.listRef.current!.getState())).toBe(true),
-      );
+      await vi.waitFor(() => expect(props.listRef.current!.getState().isFollowingEnd).toBe(true));
     } else {
       await vi.waitFor(async () => {
         await act(() => {
@@ -2239,21 +2392,21 @@ describe("MessagesTimeline messages", () => {
       });
     }
 
-    const collapsedScrollTop = viewport.scrollTop;
-    using scrollBy = vi.spyOn(viewport, "scrollBy");
-    // The nested row can measure before the outer scroller gains its new range.
-    if (mode === "grouped-delayed") scrollBy.mockImplementationOnce(() => {});
+    const disclosureHeight = () => {
+      const content =
+        mode === "grouped-delayed"
+          ? viewport.querySelector("[data-tool-group-scroll]")
+          : header().closest("[data-timeline-row-id]");
+      const rowId = content?.closest<HTMLElement>("[data-timeline-row-id]")?.dataset.timelineRowId;
+      const state = props.listRef.current!.getState();
+      const index = rowId === undefined ? undefined : state.indexByKey(rowId);
+      return index === undefined ? 0 : state.sizeAtIndex(index);
+    };
+    const scrollTop = viewport.scrollTop;
+    const collapsedHeight = disclosureHeight();
+    const headerTop = header().getBoundingClientRect().top;
     await click(header());
-    if (mode === "grouped-delayed") {
-      await vi.waitFor(() => expect(scrollBy).toHaveBeenCalled());
-      outerGrowth = true;
-      await screen.rerender(timeline());
-      await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(collapsedScrollTop));
-    }
     if (!inline && mode !== "grouped-end") {
-      await vi.waitFor(() =>
-        expect(header().getBoundingClientRect().bottom).toBeLessThanOrEqual(visibleBottom() + 1),
-      );
       await vi.waitFor(() => expect(screen.text()).toContain("Loading output"));
       environmentQuery.data = {
         output: { text: `${"output line\n".repeat(20)}TOOL_INPUT_END`, truncated: false },
@@ -2261,18 +2414,20 @@ describe("MessagesTimeline messages", () => {
       };
       await screen.rerender(timeline());
     }
-    const inputEnd = () =>
-      Array.from(screen.container.querySelectorAll<HTMLElement>("*")).findLast((element) =>
-        element.textContent?.includes("TOOL_INPUT_END"),
-      )!;
-    await vi.waitFor(() =>
-      expect(inputEnd().getBoundingClientRect().bottom).toBeLessThanOrEqual(visibleBottom() + 1),
-    );
-    await vi.waitFor(() =>
-      expect(header().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        viewport.getBoundingClientRect().top,
-      ),
-    );
+    await vi.waitFor(() => {
+      expect(screen.text()).toContain("TOOL_INPUT_END");
+      expect(disclosureHeight()).toBeGreaterThan(collapsedHeight);
+    });
+    expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(header().getBoundingClientRect().top - headerTop)).toBeLessThanOrEqual(1);
+
+    await click(header());
+    await vi.waitFor(() => {
+      expect(screen.text()).not.toContain("TOOL_INPUT_END");
+      expect(disclosureHeight()).toBeLessThanOrEqual(collapsedHeight + 1);
+    });
+    expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(header().getBoundingClientRect().top - headerTop)).toBeLessThanOrEqual(1);
   });
 });
 
