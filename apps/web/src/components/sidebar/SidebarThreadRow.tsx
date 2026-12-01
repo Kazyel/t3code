@@ -368,6 +368,10 @@ function SidebarStatusLabel(props: {
   );
 }
 
+// The compact provider's instance badge hangs 0.1875rem past the icon's right and bottom edges.
+// A clipped line ending in it keeps that much room past its right edge without moving its items.
+const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
+
 function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
@@ -741,6 +745,7 @@ export function sidebarCardLineClassName(
   if (line === "middle") {
     return cn(
       "mt-1 flex min-w-0 gap-1.5 overflow-hidden",
+      LINE_BADGE_ROOM_CLASS_NAME,
       titleWraps && titleLine === "middle"
         ? titleGrows
           ? "min-h-5 items-start"
@@ -753,7 +758,9 @@ export function sidebarCardLineClassName(
     // so its line holds the text's own line height (15.96px), not a rounded 16px.
     SIDEBAR_CARD_META_LINE_CLASS_NAME,
     inFolder ? "min-h-lh" : "min-h-4",
-    "overflow-hidden",
+    // Clipped across only: the line can be shorter than the badge's reach below the icon.
+    "overflow-x-clip",
+    LINE_BADGE_ROOM_CLASS_NAME,
     titleLine === "bottom" &&
       !inFolder &&
       (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
@@ -998,7 +1005,6 @@ type SidebarThreadRowProps = {
   onUnsettle: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
-  onPin: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
@@ -1087,7 +1093,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onThreadOpen,
     onUnsettle,
     onUnsnooze,
-    onPin,
     onUnpin,
     readOpensPullRequestsInRightPanel,
     renamingTitle,
@@ -1320,11 +1325,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     event.stopPropagation();
     onUnsnooze(threadRef);
-  };
-  const handlePinClick = (event: ReactMouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onPin(threadRef);
   };
   const handleUnpinClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1564,7 +1564,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       }
       Icon={issueStatus?.Icon ?? IssueGlyph.issue}
       toneClassName={issueStatus?.toneClassName ?? "text-muted-foreground"}
-      text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : issueCount}
+      text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : `+${issueCount}`}
       appearance="number"
       textClassName="text-secondary-label"
       side="right"
@@ -1640,26 +1640,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     )
   ) : null;
-
-  const pinButton =
-    !props.isPinned && props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
-      <SharedTooltipTrigger
-        holdPositionOnExit
-        render={
-          <InlineButton
-            tone="ghost-dim"
-            aria-label={gt("Pin thread")}
-            onClick={handlePinClick}
-            // sr-only, not hidden: a display:none button drops out of the Tab order
-            // once the pointer leaves, so keyboard users could never reach it.
-            className="sr-only focus-visible:not-sr-only group-any-hover/sidebar-row:not-sr-only group-focus-visible/sidebar-row:not-sr-only"
-          />
-        }
-        label={<T>Pin thread</T>}
-      >
-        <PinIcon aria-hidden className="size-3 shrink-0" />
-      </SharedTooltipTrigger>
-    ) : null;
 
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
@@ -2141,13 +2121,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <div className={sidebarCardLineClassName("top", cardShape)}>
             {/* Clipped, so a crowded line cannot push the status slot and its hover controls out of
                 the card. */}
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip",
+                LINE_BADGE_ROOM_CLASS_NAME,
+              )}
+            >
               {draftIndicator}
               {renderLine(topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
-              {pinButton}
               {hostPressureIcon}
               {renderLine(topTokens.slice(leadingTopTokens))}
             </div>

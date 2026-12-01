@@ -44,9 +44,7 @@ import {
   sidebarEnvironmentNodes,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useClientSettings } from "../../hooks/useSettings";
 import {
-  resolveSidebarRowLayout,
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
   type SidebarRowLayout,
@@ -396,6 +394,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   environmentLabelById?: ReadonlyMap<EnvironmentId, string>;
   environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   routeDraftId: string | null;
+  layout: SidebarRowLayout;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -403,9 +402,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     source: ContextMenuSource,
   ) => void;
 }) {
-  const layout = resolveSidebarRowLayout(
-    useClientSettings((settings) => settings.sidebarRowLayout),
-  );
   const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
   const draftsByThreadKey = useComposerDraftStore(
     useShallow((store) =>
@@ -443,7 +439,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             }
             isActive={draftId === props.routeDraftId}
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
-            layout={layout}
+            layout={props.layout}
             onNavigate={props.onNavigateToDraft}
             onDiscard={discardComposerDraft}
             onContextMenu={props.onDraftContextMenu}

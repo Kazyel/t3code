@@ -1,9 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  continueIssuePage,
+  applyIssueContinuations,
   groupIssues,
   holdIssuePages,
   issueCursorsForHost,
+  issueMoreFailureForHost,
   issueFilterScopes,
   issueTrackerKey,
   createIssuePageRereader,
@@ -37,12 +38,24 @@ import {
   UserCheckIcon,
   UsersIcon,
 } from "lucide-react";
+import { Atom } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
+import {
+  issuePanelReference,
+  useIssueIntentPrefetch,
+} from "~/components/issue/useIssueIntentPrefetch";
 import {
   issueListPreferences,
   writeIssueListPreferences,
@@ -254,8 +267,20 @@ export function IssuesPage() {
     { key: JSON.stringify(targets) },
   );
 
-  const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
-  const held = holdIssuePages(list.answers, pages, JSON.stringify(targets));
+  const [pagesAtom] = useState(() =>
+    Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()),
+  );
+  const [pages, setPages] = useAtom(pagesAtom);
+  const listKey = JSON.stringify(targets);
+  const held = holdIssuePages(list.answers, pages, listKey);
+  const activeListKey = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Tracks which listing is mounted when a continuation settles.
+  useLayoutEffect(() => {
+    activeListKey.current = listKey;
+    return () => {
+      activeListKey.current = null;
+    };
+  }, [listKey]);
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
   const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
     const input = targets.find((target) => target.environmentId === environmentId)?.input;
@@ -284,8 +309,11 @@ export function IssuesPage() {
     setLoadingMore(`${environmentId} ${host}`);
     const result = await readPage(environmentId, cursors);
     setLoadingMore(null);
+    if (activeListKey.current !== listKey) return;
     setPages((current) =>
-      new Map(current).set(environmentId, continueIssuePage(page, result, cursors)),
+      applyIssueContinuations(current, list.readAnswers(), listKey, [
+        { environmentId, page, result, cursors },
+      ]),
     );
   };
 
@@ -433,6 +461,15 @@ export function IssuesPage() {
         : clearedSelection,
     );
 
+  const prefetchEntry = useIssueIntentPrefetch((target) =>
+    groups.some((group) =>
+      group.rows.some(
+        (row) =>
+          row.environmentId === target.environmentId &&
+          issueEntryKey(row) === issueEntryKey(target),
+      ),
+    ),
+  );
   const selectEntry = useStableCallback(
     (entry: Omit<IssueRowTarget, "host"> & { readonly host?: string }) => {
       if (rightPanelRef === null) return;
@@ -703,17 +740,8 @@ export function IssuesPage() {
         });
       }
       for (const [index, row] of group.rows.entries()) {
-        const key = issueEntryKey(row);
-        const selected =
-          renderedSurface?.kind === "issue" &&
-          renderedSurface.environmentId === row.environmentId &&
-          issueEntryKey({
-            ...renderedSurface,
-            host: renderedSurface.host ?? "",
-            projectId: renderedSurface.projectId as ProjectId,
-          }) === key;
         items.push({
-          key: `${groupKey}:${row.environmentId}:${key}`,
+          key: `${groupKey}:${row.environmentId}:${issueEntryKey(row)}`,
           // One height per type (a row after another carries the separator), so the list's
           // estimate for a row it has not measured is exact.
           type: index > 0 ? "row:separated" : "row",
@@ -722,20 +750,22 @@ export function IssuesPage() {
               {index > 0 ? <Separator /> : null}
               <IssueRow
                 entry={row}
-                selected={selected}
+                selected={row === panelListEntry}
                 showScope={showScope}
                 showTracker={showTracker}
                 {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
                   ? { environmentLabel: environmentLabels.get(row.environmentId) }
                   : {})}
                 onSelect={selectEntry}
+                onIntent={prefetchEntry}
               />
             </div>
           ),
         });
       }
       for (const environmentId of group.more) {
-        const moreFailure = held.get(environmentId)?.moreFailure ?? null;
+        const page = held.get(environmentId);
+        const moreFailure = page ? issueMoreFailureForHost(page, group.tracker.host) : null;
         const loadingThis = loadingMore === `${environmentId} ${group.tracker.host}`;
         items.push({
           key: `${groupKey}:more:${environmentId}`,
@@ -1000,13 +1030,13 @@ export function IssuesPage() {
                   key={`${panelEnvironmentId}:${renderedSurface.id}`}
                   environmentId={panelEnvironmentId}
                   listEntry={panelListEntry}
-                  reference={{
+                  reference={issuePanelReference({
                     projectId: renderedSurface.projectId as ProjectId,
                     tracker: renderedSurface.tracker as IssueTrackerKind,
-                    ...(renderedSurface.host ? { host: renderedSurface.host } : {}),
+                    host: renderedSurface.host,
                     scope: renderedSurface.scope,
                     key: renderedSurface.key,
-                  }}
+                  })}
                   onBack={tooNarrowToSplit ? toggleRightPanel : undefined}
                   onSelectPullRequest={(reference) => {
                     useRightPanelStore.getState().openPullRequest(rightPanelRef, {

@@ -287,7 +287,7 @@ export function WorkflowRunsView({
         {/* Below @2xl there is room for one of the two: the list, or the run picked from it. */}
         <div
           className={cn(
-            "min-h-0 w-full shrink-0 flex-col @2xl/runs:w-72 @2xl/runs:border-e @2xl/runs:border-divider",
+            "min-h-0 w-full shrink-0 flex-col @2xl/runs:w-72 @2xl/runs:border-e @2xl/runs:border-divider @7xl/runs:w-[clamp(24rem,20cqw,32rem)]",
             selectedRunId === null ? "flex" : "hidden",
             paneOpen ? "@4xl/runs:flex" : "@2xl/runs:flex",
           )}
@@ -372,13 +372,18 @@ export function WorkflowRunsView({
               </Select>
             )}
             {kinds.length === 0 || kind !== EVERY_KIND ? null : (
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-1 text-meta text-muted-foreground">
+              <ul
+                aria-label={gt("Questions by kind")}
+                className="flex flex-wrap gap-x-3 gap-y-0.5 px-1 text-meta text-muted-foreground"
+              >
                 {kinds.map((candidate) => (
-                  <span key={candidate.kind}>
-                    {kindLabel(candidate)} {candidate.count}
-                  </span>
+                  <li key={candidate.kind}>
+                    <InlineButton tone="muted" onClick={() => pickKind(candidate.kind)}>
+                      {kindLabel(candidate)} <span className="tabular-nums">{candidate.count}</span>
+                    </InlineButton>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
             {section === null ? null : (
               <p className="px-1 text-meta text-muted-foreground">
