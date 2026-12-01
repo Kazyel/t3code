@@ -1,4 +1,3 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   threadRuntimeIsActive,
@@ -42,8 +41,8 @@ import {
   useThreadShells,
 } from "~/state/entities";
 import {
-  newestPullRequestSummary,
   pullRequestEnvironment,
+  pullRequestObservationReference,
   useSharedPullRequestSummary,
 } from "~/state/pullRequests";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -54,6 +53,7 @@ import { IssueGlyph, issueStatePresentation } from "./issue/issuePresentation";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
+import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 
 interface PullRequestTabStatus {
   projectId: string;
@@ -260,50 +260,50 @@ function PullRequestSurfaceIcon({
   const project = projects.find(
     (entry) => entry.environmentId === resolvedEnvironmentId && entry.id === surface.projectId,
   );
-  const identity = project?.repositoryIdentity;
-  const host =
-    surface.host ??
-    (identity?.provider
-      ? sourceControlClients.changeRequestHost(identity, identity.provider)
-      : null);
   const configs = useServerConfigs();
   const capabilities =
     resolvedEnvironmentId === null
       ? undefined
       : configs.get(resolvedEnvironmentId)?.environment.capabilities;
-  const linkedSnapshot =
-    capabilities !== undefined
-      ? (resolvePullRequestTabLink(threads, resolvedEnvironmentId, host, surface)?.snapshot ?? null)
-      : null;
-  const detail = useEnvironmentQuery(
-    resolvedEnvironmentId === null || capabilities === undefined || linkedSnapshot !== null
+  const reference = resolvePullRequestReferenceHost(
+    {
+      projectId: surface.projectId as ProjectId,
+      ...(capabilities !== undefined && surface.host ? { host: surface.host } : {}),
+      repository: surface.repository,
+      number: surface.number,
+    },
+    capabilities === undefined ? undefined : project?.repositoryIdentity,
+  );
+  const observationReference = pullRequestObservationReference(
+    reference,
+    project?.repositoryIdentity,
+  );
+  const linkedSnapshot = resolvePullRequestTabLink(
+    threads,
+    resolvedEnvironmentId,
+    observationReference.host ?? null,
+    observationReference,
+  )?.snapshot;
+  useEnvironmentQuery(
+    resolvedEnvironmentId === null || capabilities === undefined || linkedSnapshot != null
       ? null
       : pullRequestEnvironment.detail({
           environmentId: resolvedEnvironmentId,
-          input: {
-            projectId: surface.projectId as ProjectId,
-            ...(capabilities !== undefined && surface.host !== undefined
-              ? { host: surface.host }
-              : {}),
-            repository: surface.repository,
-            number: surface.number,
-            allowStale: false,
-          },
+          input: { ...reference, allowStale: false },
         }),
-  ).data;
-  const reference = {
-    projectId: surface.projectId as ProjectId,
-    repository: surface.repository,
-    number: surface.number,
-  };
-  const sharedSummary = useSharedPullRequestSummary(resolvedEnvironmentId, reference);
-  const status = linkedSnapshot ?? newestPullRequestSummary(detail, sharedSummary) ?? seed ?? null;
+  );
+  const summary = useSharedPullRequestSummary(
+    resolvedEnvironmentId,
+    capabilities === undefined ? null : reference,
+    { restoreDetail: true },
+  );
+  const status = summary ?? seed ?? null;
   if (status === null) {
     return <PullRequestGlyph.pullRequest className="size-3.5 shrink-0 text-muted-foreground" />;
   }
   const presentation = resolvePullRequestState({
     state: status.state,
-    isDraft: status.isDraft ?? detail?.isDraft ?? seed?.isDraft ?? false,
+    isDraft: status.isDraft ?? seed?.isDraft ?? false,
   });
   return <presentation.Icon className={cn("size-3.5 shrink-0", presentation.toneClassName)} />;
 }

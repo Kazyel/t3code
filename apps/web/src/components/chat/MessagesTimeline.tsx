@@ -242,10 +242,12 @@ function resolveTimelineEndInset(composerInset: number, canvas: ReturnType<typeo
 function TimelineListFooter({
   composerInset,
   onGrow,
+  status,
   children,
 }: {
   readonly composerInset: number;
   readonly onGrow: (() => void) | undefined;
+  readonly status: ReactNode;
   readonly children?: ReactNode;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -263,6 +265,7 @@ function TimelineListFooter({
   return (
     <div>
       <div ref={contentRef}>{children}</div>
+      {status}
       <div aria-hidden style={{ height: composerInset }} />
       <div aria-hidden className="h-3 sm:h-4" />
     </div>
@@ -340,6 +343,8 @@ interface MessagesTimelineProps {
   onFocusComposer?: () => void;
 
   footer?: ReactNode;
+  /** A transient line drawn in the gap after everything else, taking no height. */
+  footerStatus?: ReactNode;
 
   listRef: React.RefObject<LegendListRef | null>;
   timelineEntries: ReadonlyArray<TimelineEntry>;
@@ -460,6 +465,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
+  footerStatus = null,
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
@@ -999,7 +1005,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
-    footer === null;
+    footer === null &&
+    footerStatus === null;
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !showsEmptyState, listIdentityKey),
   );
@@ -1787,6 +1794,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       onGrow={onFooterGrow}
+      status={footerStatus}
     >
       {gapControls(null)}
       {footer}
@@ -1929,6 +1937,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   // Keyboard scrolling only moves the focused element; F6 and clicks land here.
                   tabIndex={-1}
                   data-workspace-focus-default
+                  // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
+                  showsHorizontalScrollIndicator={false}
                   className="messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 scroll-pt-[var(--timeline-top-inset,0px)] overflow-x-hidden overscroll-y-contain [overflow-anchor:none]"
                   ListHeaderComponent={listHeader}
                   ListFooterComponent={timelineListFooter}
@@ -1980,7 +1990,7 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
           </TimelineHistoryDivider>
         ) : null}
         {props.error !== null ? (
-          <p role="status" className="text-center text-muted-foreground text-xs">
+          <p role="status" className="wrap-anywhere text-center text-muted-foreground text-xs">
             {threadErrorText(props.error, messages)}
           </p>
         ) : null}
@@ -2245,7 +2255,7 @@ function WakeUpsRail({
           : bend
             ? cn(
                 "before:bottom-1.5 before:w-[13px] before:rounded-bl-md before:border-b before:border-s before:bg-transparent",
-                hovered ? "before:border-dim-foreground/50" : "before:border-border",
+                hovered ? "before:border-dim-foreground/50" : "before:border-divider",
               )
             : "before:bottom-3",
       )}

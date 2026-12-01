@@ -101,7 +101,11 @@ export function WorkflowRunsView({
   readonly shownTab: WorkflowPaneTab | null;
   readonly onSelect: (runId: string | null) => void;
   readonly onOpenThread: (runId: string, thread: WorkflowThreadTarget) => void;
-  readonly onOpenReference: (runId: string, reference: WorkflowRunSubject) => void;
+  readonly onOpenReference: (
+    runId: string,
+    reference: WorkflowRunSubject,
+    opener: HTMLButtonElement,
+  ) => void;
   readonly onOpenDefinitions: () => void;
 }) {
   const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
@@ -371,20 +375,6 @@ export function WorkflowRunsView({
                 </SelectPopup>
               </Select>
             )}
-            {kinds.length === 0 || kind !== EVERY_KIND ? null : (
-              <ul
-                aria-label={gt("Questions by kind")}
-                className="flex flex-wrap gap-x-3 gap-y-0.5 px-1 text-meta text-muted-foreground"
-              >
-                {kinds.map((candidate) => (
-                  <li key={candidate.kind}>
-                    <InlineButton tone="muted" onClick={() => pickKind(candidate.kind)}>
-                      {kindLabel(candidate)} <span className="tabular-nums">{candidate.count}</span>
-                    </InlineButton>
-                  </li>
-                ))}
-              </ul>
-            )}
             {section === null ? null : (
               <p className="px-1 text-meta text-muted-foreground">
                 {workflowTriggerLine(section, m)}
@@ -412,7 +402,9 @@ export function WorkflowRunsView({
                         node.run.runId === selectedRunId && subjectShows(node.run.subject, shownTab)
                       }
                       onSelect={openListed}
-                      onOpenSubject={(subject) => onOpenReference(node.run.runId, subject)}
+                      onOpenSubject={(subject, opener) =>
+                        onOpenReference(node.run.runId, subject, opener)
+                      }
                     />
                   ))}
                 </ul>
@@ -448,7 +440,9 @@ export function WorkflowRunsView({
               shownTab={shownTab}
               onSelect={onSelect}
               onOpenThread={(thread) => onOpenThread(shown.run.runId, thread)}
-              onOpenReference={(reference) => onOpenReference(shown.run.runId, reference)}
+              onOpenReference={(reference, opener) =>
+                onOpenReference(shown.run.runId, reference, opener)
+              }
             />
           )}
         </ScrollArea>
@@ -478,7 +472,7 @@ function WorkflowRunListItem({
   /** The run's subject shows beside it now. */
   readonly subjectOpen: boolean;
   readonly onSelect: (runId: string | null) => void;
-  readonly onOpenSubject: (subject: WorkflowRunSubject) => void;
+  readonly onOpenSubject: (subject: WorkflowRunSubject, opener: HTMLButtonElement) => void;
 }) {
   const { run } = node;
   const about = run.subject;
@@ -516,7 +510,7 @@ function WorkflowRunListItem({
             reference={about}
             small
             open={subjectOpen}
-            onOpen={() => onOpenSubject(about)}
+            onOpen={(opener) => onOpenSubject(about, opener)}
           />
         </div>
       )}

@@ -101,6 +101,7 @@ import { useLayoutPane, useLayoutPaneFocusedRef } from "~/layout/layoutPaneConte
 import { useLayoutPageLocation } from "~/layout/pageNavigation";
 import { isModalDialogOpen } from "~/lib/modalDialog";
 import { observeResize } from "~/lib/observeResize";
+import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
@@ -120,6 +121,7 @@ import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
 
 export interface IssuesSearch extends IssueListPreferences {
   readonly selectedEnvironmentId?: EnvironmentId | undefined;
@@ -599,6 +601,16 @@ export function IssuesPage() {
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...getShortcutContext(), rightPanelOpen: rightPanelState.isOpen },
     });
+    if (
+      command !== "rightPanel.close" &&
+      command !== "tab.close" &&
+      command !== "rightPanel.toggle" &&
+      command !== "rightPanel.toggleMaximized"
+    )
+      return;
+    // Menus and dialogs own these presses while they are open.
+    if (isRightPanelShortcutBlockedByContextMenu(command)) return;
+    if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return;
     if (command === "rightPanel.close" || command === "tab.close")
       closeActiveSurfaceFromShortcut(event);
     if (command === "rightPanel.toggle") toggleRightPanelFromShortcut(event);

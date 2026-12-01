@@ -365,7 +365,7 @@ describe("WorkflowRunsView", () => {
       .getByRole("button", { name: "#101 Wrong minutes" });
     await row.click();
 
-    expect(reference).toHaveBeenCalledWith("fix", subject);
+    expect(reference).toHaveBeenCalledWith("fix", subject, row.element());
   });
 
   it("marks a thread subject as open beside its run, and a subject's state as unknown", async () => {
@@ -524,7 +524,7 @@ describe("WorkflowRunsView", () => {
     const onRun = touched.getByRole("button", { name: "#101 Wrong minutes" });
     await expect.element(onRun).toMatchTextContent(/^#101$/);
     await onRun.click();
-    expect(reference).toHaveBeenCalledWith("fix", issue101);
+    expect(reference).toHaveBeenCalledWith("fix", issue101, onRun.element());
     // This client is not connected to the linked environment, so there is nothing to open.
     await flow.getByRole("button", { name: /implement/ }).click();
     await expect
@@ -814,10 +814,14 @@ describe("WorkflowRunsView", () => {
     const runs = screen.getByRole("navigation", { name: "Workflow runs" });
     await expect
       .element(screen.getByRole("list", { name: "Questions by kind" }))
-      .toMatchTextContent(/^Feature wanted\? 1Bug or intended\? 1Other 1$/);
+      .not.toBeInTheDocument();
     await expect.element(runs.getByRole("button", { name: /Sticky header/ })).toBeVisible();
 
     await screen.getByRole("combobox", { name: "Kind of question" }).click();
+    await expect
+      .element(browserPage.getByRole("option", { name: "Bug or intended? 1" }))
+      .toBeVisible();
+    await expect.element(browserPage.getByRole("option", { name: "Other 1" })).toBeVisible();
     await browserPage.getByRole("option", { name: "Feature wanted? 1" }).click();
     await expect.element(runs.getByRole("button", { name: /Dark mode/ })).toBeVisible();
     await expect
@@ -871,17 +875,15 @@ describe("WorkflowRunsView", () => {
       .toMatchTextContent(/lint.*build/);
   });
 
-  it("narrows to a kind picked from the counts, and shows the question above the steps", async () => {
+  it("shows the question above the steps for the selected kind", async () => {
     localStorage.removeItem(KIND_KEY);
     kindsAsked();
     await using _desktop = await desktop();
     await using screen = await render(page("dark"));
 
     const runs = screen.getByRole("navigation", { name: "Workflow runs" });
-    await screen
-      .getByRole("list", { name: "Questions by kind" })
-      .getByRole("button", { name: /Feature wanted\?/ })
-      .click();
+    await screen.getByRole("combobox", { name: "Kind of question" }).click();
+    await browserPage.getByRole("option", { name: "Feature wanted? 1" }).click();
     await expect.element(runs.getByRole("button", { name: /Dark mode/ })).toBeVisible();
     await expect
       .element(runs.getByRole("button", { name: /Sticky header/ }))
@@ -912,9 +914,10 @@ describe("WorkflowRunsView", () => {
     await using screen = await render(page());
 
     const runs = screen.getByRole("navigation", { name: "Workflow runs" });
-    const byKind = screen.getByRole("list", { name: "Questions by kind" });
-    await expect.element(byKind).toMatchTextContent(/^Bug or intended\? 1Other 2$/);
     await screen.getByRole("combobox", { name: "Kind of question" }).click();
+    await expect
+      .element(browserPage.getByRole("option", { name: "Bug or intended? 1" }))
+      .toBeVisible();
     await expect
       .element(browserPage.getByRole("option", { name: /feture/ }))
       .not.toBeInTheDocument();
